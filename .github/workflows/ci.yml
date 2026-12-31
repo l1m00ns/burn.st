@@ -1,4 +1,4 @@
-name: CI
+﻿name: CI
 
 on:
   push:
@@ -16,10 +16,10 @@ concurrency:
 
 jobs:
   rust:
-    name: Rust — tests & CLI (Windows)
+    name: Rust - tests & CLI (Windows)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -43,16 +43,16 @@ jobs:
           .\target\release\burnst.exe shield stats data\filterlists\easylist.txt data\filterlists\easyprivacy.txt data\filterlists\liste_fr.txt
 
   web:
-    name: Web — typecheck, lint & build
+    name: Web - typecheck, lint & build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12.6.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
