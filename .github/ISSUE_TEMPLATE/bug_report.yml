@@ -1,0 +1,79 @@
+name: Bug report
+description: Signaler un comportement anormal de Burn.st (pas une faille de sécurité).
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci de rester factuel et précis. **Vulnérabilité exploitable ?** Ne pas ouvrir d'issue publique : voir [SECURITY.md](https://github.com/l1m00ns/burn.st/blob/main/SECURITY.md).
+  - type: dropdown
+    id: component
+    attributes:
+      label: Composant concerné
+      options:
+        - Interface egui / burnst-preview
+        - Servoshell (fork)
+        - Console web (apps/web)
+        - Bouclier (burnst-shield)
+        - Coffre (burnst-vault)
+        - Anti-hameçonnage (burnst-guard)
+        - Tor (burnst-net)
+        - Extensions (burnst-ext)
+        - CLI (burnst-cli)
+        - Documentation / CI
+        - Autre
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: Ce qui se passe
+      description: Décrivez le comportement observé, avec le message exact si possible.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ce qui était attendu
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Étapes de reproduction
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version / commit
+      placeholder: "0.1.0 @ ex. 3150542"
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environnement
+      placeholder: "Windows 11 24H2, Rust 1.x, Node 22, pnpm 12.6.0"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Journaux ou captures
+      description: Collez les journaux pertinents (sans secret ni mot de passe maître).
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Vérifications
+      options:
+        - label: Ce n'est pas un signalement de sécurité et je n'ai inclus aucun secret.
+          required: true
+        - label: J'ai vérifié que l'issue n'existe pas déjà.
+          required: true

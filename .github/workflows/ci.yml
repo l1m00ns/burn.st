@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust — tests & CLI (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: cargo test --workspace
+        run: cargo test --workspace
+
+      - name: Build CLI (release)
+        run: cargo build --release -p burnst-cli
+
+      - name: CLI smoke test
+        shell: pwsh
+        run: |
+          .\target\release\burnst.exe info
+          .\target\release\burnst.exe phish "https://paypa1-secure-login.xyz/verify" --json
+          .\target\release\burnst.exe shield stats data\filterlists\easylist.txt data\filterlists\easyprivacy.txt data\filterlists\liste_fr.txt
+
+  web:
+    name: Web — typecheck, lint & build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.6.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck & lint
+        run: pnpm web:check
+
+      - name: Build production
+        run: pnpm web:build

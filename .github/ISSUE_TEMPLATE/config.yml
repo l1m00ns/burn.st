@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Signaler une vulnérabilité (privé)
+    url: https://github.com/l1m00ns/burn.st/security/advisories/new
+    about: Ne jamais ouvrir d'issue publique pour une faille exploitable. Voir SECURITY.md.
+  - name: Documentation sécurité et limites
+    url: https://github.com/l1m00ns/burn.st/blob/main/docs/SECURITY.md
+    about: Modèle de menace, cryptographie du coffre, limites RAT/keylogger/sandbox.
+  - name: Guide de contribution
+    url: https://github.com/l1m00ns/burn.st/blob/main/CONTRIBUTING.md
+    about: Règles du dépôt, dont l'interdiction de contribuer au Servo amont.

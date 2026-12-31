@@ -1,0 +1,54 @@
+name: Feature request
+description: Proposer une fonctionnalité ou une amélioration, avec un périmètre réaliste.
+title: "[Feature]: "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Burn.st est expérimental et honnête sur ses limites : une proposition doit décrire ce qui est réellement faisable et vérifiable.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Zone
+      options:
+        - Interface egui / burnst-preview
+        - Servoshell (fork)
+        - Console web (apps/web)
+        - Bouclier
+        - Coffre
+        - Anti-hameçonnage
+        - Tor
+        - Extensions
+        - CLI
+        - Documentation / CI
+        - Autre
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problème ou besoin
+      description: Quel manque ou quelle gêne cette demande adresse-t-elle ?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposition
+      description: Comportement attendu, écrans concernés, contraintes.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives envisagées
+  - type: checkboxes
+    id: reality
+    attributes:
+      label: Garde-fous
+      options:
+        - label: Je comprends que le projet est expérimental et non audité.
+          required: true
+        - label: Cette demande ne concerne pas une contribution à envoyer au Servo amont (voir CONTRIBUTING.md).
+          required: true

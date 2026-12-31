@@ -1,0 +1,26 @@
+{
+  "name": "burnst",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Burn.st — navigateur Rust expérimental sur Servo : interface, bouclier, coffre, anti-hameçonnage, Tor, extensions.",
+  "license": "MPL-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/l1m00ns/burn.st.git"
+  },
+  "packageManager": "pnpm@12.6.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "web:dev": "pnpm --filter @burnst/web dev",
+    "web:build": "pnpm --filter @burnst/web build",
+    "web:start": "pnpm --filter @burnst/web start",
+    "web:lint": "pnpm --filter @burnst/web lint",
+    "web:typecheck": "pnpm --filter @burnst/web typecheck",
+    "web:check": "pnpm --filter @burnst/web check",
+    "test:rust": "cargo test --workspace",
+    "cli:build": "cargo build --release -p burnst-cli",
+    "preview:build": "cargo build --release -p burnst-ui --features preview --bin burnst-preview"
+  }
+}

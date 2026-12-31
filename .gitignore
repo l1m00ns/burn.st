@@ -1,3 +1,4 @@
+# Rust
 /target/
 **/*.rs.bk
 sortie-*/
@@ -6,3 +7,24 @@ coffre*.json
 /vault/
 shots/
 .DS_Store
+
+# Node / Next.js
+node_modules/
+.pnpm-store/
+.pnpm-debug.log*
+.npm/
+.next/
+out/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.env*.local
+
+# Servo fork stays outside this repository
+/servo/
+
+# Local tooling
+*.log
+.vscode/
+.idea/
