@@ -1,4 +1,4 @@
-//! The complete Burn.st settings document.
+﻿//! The complete Burn.st settings document.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -174,8 +174,8 @@ impl Default for AppearanceSettings {
     fn default() -> Self {
         Self {
             theme: "midnight".into(),
-            accent_color: "#4fd1ff".into(),
-            corner_radius: 14,
+            accent_color: "#ff6b35".into(),
+            corner_radius: 10,
             density: "comfortable".into(),
             tab_style: "floating".into(),
             sidebar_side: "left".into(),
@@ -183,7 +183,7 @@ impl Default for AppearanceSettings {
             background_blur: true,
             animations: true,
             reduce_motion: false,
-            font_family: "Segoe UI Variable".into(),
+            font_family: "IBM Plex Sans".into(),
             font_size: 14.0,
             page_zoom: 1.0,
             custom_css: String::new(),
@@ -445,7 +445,7 @@ impl Default for Workspace {
         Self {
             id: "default".into(),
             name: "Personnel".into(),
-            color: "#4fd1ff".into(),
+            color: "#ff6b35".into(),
             icon: "home".into(),
         }
     }
@@ -525,7 +525,7 @@ impl Settings {
             a.tab_style = "floating".into();
         }
         if parse_hex_color(&a.accent_color).is_none() {
-            a.accent_color = "#4fd1ff".into();
+            a.accent_color = "#ff6b35".into();
         }
         if !["left", "right"].contains(&a.sidebar_side.as_str()) {
             a.sidebar_side = "left".into();
@@ -682,7 +682,7 @@ mod tests {
         s.normalize();
         assert_eq!(s.appearance.theme, "nord");
         assert_eq!(s.appearance.font_size, 24.0);
-        assert_eq!(s.appearance.accent_color, "#4fd1ff");
+        assert_eq!(s.appearance.accent_color, "#ff6b35");
         assert_eq!(s.general.startup, "new_tab");
         assert!(!s.keybindings.contains_key("bogus"));
         assert!(s.keybindings.contains_key("new_tab"));
@@ -719,3 +719,4 @@ mod tests {
         assert!(w.iter().any(|m| m.contains("Broken")));
     }
 }
+

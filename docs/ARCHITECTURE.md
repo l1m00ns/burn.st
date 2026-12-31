@@ -30,7 +30,7 @@ Burn.st sépare le **moteur web** (Servo, inchangé sur le fond) de la **couche 
 ### `burnst-core`
 Modèle de données unique, sérialisé en JSON :
 - `Settings` : général, apparence, bouclier, vie privée, sécurité, Tor, raccourcis, moteurs de recherche, exceptions de site, espaces de travail. Champs inconnus ignorés, `normalize()` répare et borne les valeurs, `validate()` signale les incohérences.
-- `Theme` / `ThemeName` : 5 thèmes intégrés (`midnight`, `amoled`, `paper`, `nord`, `moss`), accent hexadécimal, arrondis, densité, police, animations.
+- `Theme` / `ThemeName` : 5 thèmes intégrés (`midnight` « Graphite et braise » par défaut, `amoled`, `paper` « Papier chaud », `nord`, `moss`), accent hexadécimal (braise `#ff6b35` par défaut), arrondis, densité, police, animations ; le texte sur accent est choisi par luminance.
 - `SearchEngine` et `resolve_address_bar()` : une URL est reconnue si elle contient un schéma ou un hôte plausible ; sinon la requête part vers le moteur par défaut. Les moteurs personnalisés (`%s`) sont acceptés.
 - `BookmarkStore` : favoris avec identifiants stables, dossiers, épinglage, recherche insensible à la casse, ajout par URL dédupliqué.
 - Widgets de la page d'accueil : `WidgetConfig { id, enabled }`, ordre = ordre du vecteur, `WIDGET_IDS = ["clock", "quick_links", "shield", "bookmarks", "notes", "tor"]`.
@@ -44,7 +44,7 @@ Moteur de filtrage indépendant du moteur de rendu :
 - suppression des paramètres de suivi (`utm_*`, `fbclid`, `gclid`, `msclkid`, `mc_eid`, …) ;
 - index par jetons (un jeton alphanumérique par règle) pour éviter de parcourir linéairement les 100 000+ règles à chaque requête.
 
-Chargement réel : `data/filterlists/easylist.txt`, `easyprivacy.txt`, `liste_fr.txt`, `peter-lowe-hosts.txt`. Les statistiques exactes se lisent avec `burnst shield stats ...` (les nombres bougent avec les listes téléchargées).
+Chargement réel : `data/filterlists/easylist.txt`, `easyprivacy.txt`, `liste_fr.txt`, `peter-lowe-hosts.txt`. Au 31/12/2026 : 129 073 règles réseau, 1 607 exceptions, 28 167 filtres cosmétiques, 682 règles non supportées et 3 572 entrées hosts. Les statistiques se lisent avec `burnst shield stats <fichiers>` et `burnst shield stats <fichier-hosts> --hosts` (les nombres bougent avec les listes téléchargées).
 
 ### `burnst-ext`
 Convertisseur de paquets d'extensions :
@@ -101,7 +101,7 @@ Fichiers modifiés dans le fork (`servo/`) :
 - `ports/servoshell/Cargo.toml` : dépendance de chemin vers `burnst-ui`.
 - `ports/servoshell/desktop/gui.rs` :
   - `Gui` détient un `BurnstUi` et un `Option<PhishWarning>` ; les champs d'adresse historiques sont remplacés par `burnst.address_text` / `burnst.address_dirty` ;
-  - `configure_fonts()` de Servoshell est remplacé par `burnst_ui::widgets::install_fonts()`, qui charge Segoe UI (ou la police système équivalente) **et** les polices CJK système ;
+  - `configure_fonts()` de Servoshell est remplacé par `burnst_ui::widgets::install_fonts()`, qui embarque IBM Plex Sans (Regular, Medium, SemiBold, Bold) et IBM Plex Mono (Medium) via `include_bytes!`, puis complète avec les polices CJK système chargées à la demande ;
   - `Gui::update()` appelle `burnst_ui::show_chrome()` sur l'`Ui` racine fourni par `EguiGlow::run`, récupère la zone restante `ctx.available_rect_before_wrap()` et y place les `WebViewWidget` et le callback de rendu GL de Servo ;
   - le panneau latéral droit retire sa largeur à la webview : Servo redimensionne le document au lieu de le recouvrir ;
   - plein écran demandé par la page : la barre Burn.st disparaît, `toolbar_height = 0` ;
@@ -138,4 +138,4 @@ L'interface évite les allocations par image dans les zones chaudes (peinture di
 - `burnst-guard` : score d'hameçonnage, faux positifs de base, types de fichiers, EICAR, quarantaine.
 - `burnst-net` : contrôle Tor sans démon.
 
-Lancer : `cargo test --workspace --exclude burnst-ui` (l'aperçu graphique n'a pas de tests automatisés ; il est vérifié par captures).
+Lancer : `cargo test --workspace` (85 tests au 31/12/2026). L'aperçu graphique n'a pas de tests automatisés ; il est vérifié par captures.

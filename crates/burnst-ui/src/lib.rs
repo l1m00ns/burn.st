@@ -1,10 +1,9 @@
 //! Burn.st interface.
 //!
-//! `burnst-ui` draws the entire Burn.st browser chrome with egui: the tab
-//! strip, the shield badge, the navigation bar, and the side panels
-//! (protection, security, vault, Tor, bookmarks, appearance, extensions,
-//! settings). It is shared by the standalone preview application and by the
-//! Burn.st port of Servoshell.
+//! `burnst-ui` draws the entire Burn.st browser chrome with egui: the unified
+//! custom titlebar and tab strip, the shield badge, the omnibox navigation bar,
+//! floating viewport framing, and the eight side panels. It is shared by the
+//! standalone preview application and by the Burn.st port of Servoshell.
 
 pub mod chrome;
 pub mod color;
@@ -24,7 +23,7 @@ use burnst_ext::ConversionReport;
 use burnst_shield::{Request, ResourceType, Shield, ShieldStats, Verdict, DEFAULT_BLOCKLIST};
 
 pub use burnst_guard::{analyze_url, PhishReport, RiskLevel};
-pub use chrome::{show_chrome, ChromeAction, ChromeOutput, TabInfo};
+pub use chrome::{draw_viewport_frame, show_chrome, ChromeAction, ChromeOutput, TabInfo, VIEWPORT_INSET};
 pub use features::{BookmarkPanel, SecurityPanel, TorPanel, VaultPanel};
 
 /// Decision of the local anti-phishing guard for a navigation.
@@ -70,7 +69,7 @@ pub enum Panel {
 }
 
 impl Panel {
-    /// Display order in the two-row panel selector: protections first.
+    /// Display order in the compact icon rail: protections first.
     pub const ALL: [Panel; 8] = [
         Panel::Shield,
         Panel::Security,
@@ -94,6 +93,19 @@ impl Panel {
             Panel::Settings => "Réglages",
         }
     }
+
+    pub fn icon(self) -> icons::Icon {
+        match self {
+            Panel::Shield => icons::Icon::ShieldCheck,
+            Panel::Security => icons::Icon::Security,
+            Panel::Vault => icons::Icon::Vault,
+            Panel::Tor => icons::Icon::Tor,
+            Panel::Bookmarks => icons::Icon::Bookmarks,
+            Panel::Appearance => icons::Icon::Appearance,
+            Panel::Extensions => icons::Icon::Extensions,
+            Panel::Settings => icons::Icon::Settings,
+        }
+    }
 }
 
 /// Outcome of a quick shield test launched from the side panel.
@@ -111,6 +123,41 @@ struct ShieldLoadResult {
     errors: Vec<String>,
 }
 
+/// Zero-allocation snapshot of every setting affecting the visual theme.
+#[derive(Debug, Clone, PartialEq)]
+struct AppearanceKey {
+    theme: String,
+    accent_color: String,
+    corner_radius: u8,
+    font_size_bits: u32,
+    font_family: String,
+    translucent: bool,
+}
+
+impl AppearanceKey {
+    fn matches(&self, settings: &Settings) -> bool {
+        let a = &settings.appearance;
+        self.corner_radius == a.corner_radius
+            && self.font_size_bits == a.font_size.to_bits()
+            && self.translucent == a.translucent
+            && self.theme == a.theme
+            && self.accent_color == a.accent_color
+            && self.font_family == a.font_family
+    }
+
+    fn from_settings(settings: &Settings) -> Self {
+        let a = &settings.appearance;
+        Self {
+            theme: a.theme.clone(),
+            accent_color: a.accent_color.clone(),
+            corner_radius: a.corner_radius,
+            font_size_bits: a.font_size.to_bits(),
+            font_family: a.font_family.clone(),
+            translucent: a.translucent,
+        }
+    }
+}
+
 /// All mutable UI state of a Burn.st window.
 pub struct BurnstUi {
     pub settings: Settings,
@@ -120,6 +167,10 @@ pub struct BurnstUi {
     /// True while the user is editing the address bar.
     pub address_dirty: bool,
     pub panel: Option<Panel>,
+    /// True when the embedder uses a frameless window and Burn.st draws the titlebar.
+    pub custom_titlebar: bool,
+    /// True when the host window is maximized (adjusts border radius & restore icon).
+    pub window_maximized: bool,
     pub shield: Shield,
     pub shield_loading: bool,
     shield_rx: Option<Receiver<ShieldLoadResult>>,
@@ -140,12 +191,22 @@ pub struct BurnstUi {
     pub tor: TorPanel,
     /// Navigation requested by a panel (bookmark, vault entry, widget).
     pub pending_navigation: Option<String>,
-    /// Debounced settings save (used by free-form widgets like the quick note).
+    /// Debounced settings save (never stalls slider drags or typing).
     settings_dirty_at: Option<Instant>,
+    /// Cached snapshot used to detect panel edits only after real user input.
+    last_saved_settings: Settings,
     pub preview: bool,
-    /// Set when settings were changed by the UI (saved automatically).
+    /// Transient pill toast shown at bottom of viewport.
     pub status: Option<(String, Instant)>,
-    last_theme_key: String,
+    last_theme_key: AppearanceKey,
+}
+
+impl Drop for BurnstUi {
+    fn drop(&mut self) {
+        if self.settings_dirty_at.take().is_some() {
+            let _ = self.settings.save(&self.settings_path);
+        }
+    }
 }
 
 impl BurnstUi {
@@ -154,7 +215,8 @@ impl BurnstUi {
     pub fn new(mut settings: Settings, settings_path: PathBuf) -> Self {
         settings.normalize();
         let theme = settings.appearance.resolve_theme();
-        let last_theme_key = appearance_key(&settings);
+        let last_theme_key = AppearanceKey::from_settings(&settings);
+        let last_saved_settings = settings.clone();
         let config_dir = settings_path
             .parent()
             .map(Path::to_path_buf)
@@ -173,6 +235,8 @@ impl BurnstUi {
             address_text: String::new(),
             address_dirty: false,
             panel: None,
+            custom_titlebar: false,
+            window_maximized: false,
             shield: Shield::new(),
             shield_loading: false,
             shield_rx: None,
@@ -193,6 +257,7 @@ impl BurnstUi {
             tor,
             pending_navigation: None,
             settings_dirty_at: None,
+            last_saved_settings,
             preview: false,
             status: None,
             last_theme_key,
@@ -280,6 +345,12 @@ impl BurnstUi {
                 _ => {}
             }
         }
+        if let Some((_, at)) = &self.status {
+            if at.elapsed() >= std::time::Duration::from_secs(3) {
+                self.status = None;
+                changed = true;
+            }
+        }
         changed |= self.poll_feature_workers(ctx);
         changed
     }
@@ -292,9 +363,19 @@ impl BurnstUi {
             || self.tor.busy()
             || self.security.defender_busy()
             || self.settings_dirty_at.is_some()
+            || self.status.is_some()
     }
 
-    /// Save bookmarks now; errors are reported through the status line.
+    /// Suggested repaint wait for background tasks (fast while loading filters).
+    pub fn background_tick_interval(&self) -> std::time::Duration {
+        if self.shield_loading {
+            std::time::Duration::from_millis(45)
+        } else {
+            std::time::Duration::from_millis(200)
+        }
+    }
+
+    /// Save bookmarks now; errors are reported through the status toast.
     pub fn save_bookmarks(&mut self) -> bool {
         match self.bookmarks.save(&self.bookmarks_path) {
             Ok(()) => true,
@@ -312,15 +393,26 @@ impl BurnstUi {
             return false;
         }
         let now = self.bookmarks.toggle(title, url);
-        self.save_bookmarks();
+        if self.save_bookmarks() {
+            self.status = Some((
+                if now { "Ajouté aux favoris".into() } else { "Retiré des favoris".into() },
+                Instant::now(),
+            ));
+        }
         now
     }
 
-    /// Ask for a settings save on the next background tick (debounced 400 ms).
-    pub fn queue_settings_save(&mut self) {
-        if self.settings_dirty_at.is_none() {
+    /// Check whether settings changed relative to last snapshot and schedule a debounced save.
+    pub(crate) fn sync_settings_dirty(&mut self) {
+        if self.settings != self.last_saved_settings {
+            self.last_saved_settings = self.settings.clone();
             self.settings_dirty_at = Some(Instant::now());
         }
+    }
+
+    /// Ask for a settings save on the next background tick (debounced 320 ms).
+    pub fn queue_settings_save(&mut self) {
+        self.settings_dirty_at = Some(Instant::now());
     }
 
     /// Flush a queued settings save if the debounce delay elapsed.
@@ -328,7 +420,7 @@ impl BurnstUi {
         let Some(since) = self.settings_dirty_at else {
             return;
         };
-        if since.elapsed() >= std::time::Duration::from_millis(400) {
+        if since.elapsed() >= std::time::Duration::from_millis(320) {
             self.settings_dirty_at = None;
             self.save_settings();
         }
@@ -360,13 +452,12 @@ impl BurnstUi {
         self.panel = if self.panel == Some(panel) { None } else { Some(panel) };
     }
 
-    /// Resolve and apply the theme derived from the current settings.
+    /// Resolve and apply the theme derived from the current settings (zero allocations when unchanged).
     pub fn refresh_theme(&mut self, ctx: &egui::Context) -> bool {
-        let key = appearance_key(&self.settings);
-        if key == self.last_theme_key {
+        if self.last_theme_key.matches(&self.settings) {
             return false;
         }
-        self.last_theme_key = key;
+        self.last_theme_key = AppearanceKey::from_settings(&self.settings);
         self.theme = self.settings.appearance.resolve_theme();
         apply_egui_theme(ctx, &self.theme);
         true
@@ -374,6 +465,7 @@ impl BurnstUi {
 
     /// Save settings to disk immediately.
     pub fn save_settings(&mut self) {
+        self.last_saved_settings = self.settings.clone();
         if let Err(err) = self.settings.save(&self.settings_path) {
             self.status = Some((format!("Erreur d'enregistrement : {err}"), Instant::now()));
         }
@@ -452,15 +544,6 @@ impl BurnstUi {
     }
 }
 
-/// Stable key describing everything that affects the visual theme.
-fn appearance_key(settings: &Settings) -> String {
-    let a = &settings.appearance;
-    format!(
-        "{}|{}|{}|{}|{}|{}",
-        a.theme, a.accent_color, a.corner_radius, a.font_size, a.font_family, a.translucent
-    )
-}
-
 fn slug_from_name(name: &str) -> String {
     let mut slug = String::new();
     let mut last_dash = true;
@@ -509,7 +592,6 @@ fn filter_file_for_list(id: &str, dir: &Path) -> Option<PathBuf> {
         "liste-fr" => "liste_fr.txt",
         "peter-lowe" => "peter-lowe-hosts.txt",
         other => {
-            // Unknown ids may still ship as `<id>.txt`.
             let candidate = dir.join(format!("{other}.txt"));
             return candidate.is_file().then_some(candidate);
         }
@@ -553,7 +635,7 @@ pub fn apply_egui_theme(ctx: &egui::Context, theme: &Theme) {
     let preference = if palette.dark { ThemePreference::Dark } else { ThemePreference::Light };
     ctx.set_theme(preference);
     let mut visuals = if palette.dark { Visuals::dark() } else { Visuals::light() };
-    visuals.panel_fill = palette.bg;
+    visuals.panel_fill = palette.chrome_bg();
     visuals.window_fill = palette.surface;
     visuals.extreme_bg_color = palette.well();
     visuals.faint_bg_color = palette.card();
@@ -561,7 +643,14 @@ pub fn apply_egui_theme(ctx: &egui::Context, theme: &Theme) {
     visuals.selection.bg_fill = palette.accent_soft();
     visuals.selection.stroke = Stroke::new(1.0, palette.accent);
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, palette.separator());
-    visuals.window_corner_radius = (palette.radius as u8).into();
+    visuals.window_corner_radius = palette.ctrl_radius(14.0).into();
+    visuals.menu_corner_radius = palette.ctrl_radius(12.0).into();
+    visuals.popup_shadow = egui::Shadow {
+        offset: [0, 8],
+        blur: 24,
+        spread: 0,
+        color: color::with_alpha(egui::Color32::BLACK, if palette.dark { 130 } else { 42 }),
+    };
     ctx.set_visuals_of(if palette.dark { EguiTheme::Dark } else { EguiTheme::Light }, visuals);
 }
 

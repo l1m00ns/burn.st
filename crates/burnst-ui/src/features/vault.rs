@@ -275,8 +275,8 @@ pub fn show_vault_panel(ui: &mut Ui, state: &mut BurnstUi, palette: &Palette) {
                     Icon::Lock,
                     palette.accent,
                     "Créer votre coffre",
-                    "Argon2id + XChaCha20-Poly1305 · enveloppe DPAPI",
-                    Some(("Aucun coffre dans ce profil", palette.text_muted)),
+                    "Argon2id + XChaCha20-Poly1305",
+                    Some(("Enveloppe DPAPI · aucun coffre dans ce profil", palette.text_muted)),
                     Some(("EXPÉRIMENTAL", palette.warning)),
                 );
             }

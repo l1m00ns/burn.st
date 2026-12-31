@@ -2,12 +2,13 @@
 
 use egui::{Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 
-use crate::color::{mix, with_alpha, Palette};
+use crate::color::{with_alpha, Palette};
 use crate::icons::{draw_icon, Icon};
 use crate::widgets::{font, semibold, slider, truncate};
 
-/// Hero card shared by the protection panels: glyph disc on the left, title,
-/// one detail line, an optional status dot + label and an optional corner badge.
+/// Hero card shared by the protection panels: ember status rule, plain glyph,
+/// title, one detail line, an optional dot + status and an optional corner badge.
+/// Flat card surface — no tinted wash, no halo.
 #[allow(clippy::too_many_arguments)]
 pub fn hero_card(
     ui: &mut Ui,
@@ -23,12 +24,13 @@ pub fn hero_card(
     let (hero, _) = ui.allocate_exact_size(Vec2::new(width, 98.0), Sense::hover());
     let painter = ui.painter_at(hero);
     let radius = palette.radius.clamp(10.0, 20.0) as u8;
-    painter.rect_filled(hero, radius, mix(palette.card(), tone, 0.09));
-    painter.rect_stroke(hero, radius, Stroke::new(1.0, with_alpha(tone, 90)), StrokeKind::Inside);
-    let center = Pos2::new(hero.left() + 44.0, hero.center().y);
-    painter.circle_filled(center, 29.0, with_alpha(tone, 34));
-    draw_icon(&painter, Rect::from_center_size(center, Vec2::splat(32.0)), icon, tone);
-    let text_x = hero.left() + 86.0;
+    painter.rect_filled(hero, radius, palette.card());
+    painter.rect_stroke(hero, radius, Stroke::new(1.0, with_alpha(tone, 78)), StrokeKind::Inside);
+    let rule = Rect::from_min_size(Pos2::new(hero.left(), hero.top() + 16.0), Vec2::new(3.0, hero.height() - 32.0));
+    painter.rect_filled(rule, 2u8, tone);
+    let center = Pos2::new(hero.left() + 40.0, hero.center().y);
+    draw_icon(&painter, Rect::from_center_size(center, Vec2::splat(30.0)), icon, tone);
+    let text_x = hero.left() + 78.0;
 
     let mut badge_left = f32::INFINITY;
     if let Some((label, color)) = badge {
@@ -38,8 +40,8 @@ pub fn hero_card(
             Pos2::new(hero.right() - 12.0 - pill_w, hero.top() + 11.0),
             Vec2::new(pill_w, 19.0),
         );
-        painter.rect_filled(pill, 9u8, with_alpha(color, 30));
-        painter.rect_stroke(pill, 9u8, Stroke::new(1.0, with_alpha(color, 110)), StrokeKind::Inside);
+        painter.rect_filled(pill, 5u8, with_alpha(color, if palette.dark { 26 } else { 22 }));
+        painter.rect_stroke(pill, 5u8, Stroke::new(1.0, with_alpha(color, 105)), StrokeKind::Inside);
         painter.text(pill.center(), Align2::CENTER_CENTER, label, semibold(9.5), color);
         badge_left = pill.left();
     }
@@ -65,17 +67,24 @@ pub fn hero_card(
 }
 
 /// Dismissed-by-time feedback strip. `is_error` picks the danger tone.
+/// The message wraps instead of being clipped.
 pub fn message_banner(ui: &mut Ui, palette: &Palette, message: Option<&(String, bool)>) {
     let Some((text, is_error)) = message else {
         return;
     };
     let tone = if *is_error { palette.danger } else { palette.success };
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::hover());
+    let width = ui.available_width();
+    let text_w = (width - 26.0).max(60.0);
+    let mut job = egui::text::LayoutJob::simple(text.clone(), font(11.5), palette.text, text_w);
+    job.wrap.max_width = text_w;
+    let galley = ui.painter().layout_job(job);
+    let height = (galley.size().y + 18.0).max(34.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 10u8, mix(palette.card(), tone, 0.12));
-    painter.rect_stroke(rect, 10u8, Stroke::new(1.0, with_alpha(tone, 100)), StrokeKind::Inside);
-    let text = truncate(&painter, text, font(11.5), rect.width() - 24.0, palette.text);
-    painter.text(Pos2::new(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, text, font(11.5), palette.text);
+    painter.rect_filled(rect, 8u8, palette.card());
+    painter.rect_stroke(rect, 8u8, Stroke::new(1.0, with_alpha(tone, 110)), StrokeKind::Inside);
+    painter.rect_filled(Rect::from_min_size(Pos2::new(rect.left(), rect.top() + 7.0), Vec2::new(2.5, height - 14.0)), 1u8, tone);
+    painter.galley(Pos2::new(rect.left() + 13.0, rect.top() + 9.0), galley, palette.text);
 }
 
 /// Small muted caption placed above an input.
@@ -102,19 +111,26 @@ pub fn slider_row(
     slider(ui, value, range, palette)
 }
 
-/// Muted multi-line explanatory footnote.
+/// Muted multi-line explanatory footnote. Each line wraps to the panel width
+/// so no sentence is ever cut mid-word.
 pub fn note_block(ui: &mut Ui, palette: &Palette, lines: &[&str]) {
-    let height = lines.len() as f32 * 15.0 + 6.0;
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+    let width = ui.available_width();
+    let galleys: Vec<_> = lines
+        .iter()
+        .map(|line| {
+            let mut job = egui::text::LayoutJob::simple(line.to_string(), font(10.6), palette.text_muted, width);
+            job.wrap.max_width = width;
+            ui.painter().layout_job(job)
+        })
+        .collect();
+    let line_gap = 4.0;
+    let height: f32 = galleys.iter().map(|g| g.size().y + line_gap).sum::<f32>() + 4.0;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let painter = ui.painter_at(rect);
-    for (index, line) in lines.iter().enumerate() {
-        let text = truncate(&painter, line, font(10.5), rect.width(), palette.text_muted);
-        painter.text(
-            Pos2::new(rect.left(), rect.top() + 8.0 + index as f32 * 15.0),
-            Align2::LEFT_CENTER,
-            text,
-            font(10.5),
-            palette.text_muted,
-        );
+    let mut y = rect.top() + 6.0;
+    for galley in galleys {
+        let h = galley.size().y;
+        painter.galley(Pos2::new(rect.left(), y), galley, palette.text_muted);
+        y += h + line_gap;
     }
 }

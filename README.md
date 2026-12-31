@@ -9,7 +9,7 @@ Navigateur expérimental en Rust construit sur le moteur **Servo**, avec une int
 
 | Brique | État | Où |
 |---|---|---|
-| Interface complète (onglets, barre d'adresse, 8 panneaux, widgets page d'accueil) | Fonctionnelle, vérifiée par captures | `crates/burnst-ui`, `burnst-preview` |
+| Interface complète (onglets, barre d'adresse, 8 panneaux, widgets page d'accueil) | Fonctionnelle, vérifiée par captures — système graphite & braise, thème papier chaud, IBM Plex Sans/Mono embarqué, retour visuel à chaque état | `crates/burnst-ui`, `burnst-preview` |
 | Intégration de l'interface Burn.st dans Servoshell (moteur Servo réel) | Fonctionnelle | `servo/ports/servoshell/desktop/gui.rs` |
 | Bloqueur ABP/uBO : règles réseau, exceptions, cosmétique, listes hosts, paramètres de suivi | Moteur fonctionnel + CLI ; listes réelles chargées (EasyList, EasyPrivacy, Liste FR, Peter Lowe) | `crates/burnst-shield`, `data/filterlists` |
 | Coffre de mots de passe : Argon2id + XChaCha20-Poly1305, enveloppe AEAD liée à l'en-tête, verrouillage automatique, clavier aléatoire à l'écran, effacement presse-papiers, enveloppe DPAPI Windows | Fonctionnel, testé | `crates/burnst-vault` |
@@ -46,7 +46,8 @@ Ligne de commande (`burnst.exe`) :
 
 ```powershell
 .\target\release\burnst.exe info
-.\target\release\burnst.exe shield stats data\filterlists\easylist.txt data\filterlists\easyprivacy.txt data\filterlists\liste_fr.txt --hosts data\filterlists\peter-lowe-hosts.txt
+.\target\release\burnst.exe shield stats data\filterlists\easylist.txt data\filterlists\easyprivacy.txt data\filterlists\liste_fr.txt
+.\target\release\burnst.exe shield stats data\filterlists\peter-lowe-hosts.txt --hosts
 .\target\release\burnst.exe phish "https://paypa1-secure-login.xyz/verify" --json
 .\target\release\burnst.exe scan "facture.pdf.exe"
 $env:BURNST_MASTER = "un-mot-de-passe-maitre-solide"
@@ -70,7 +71,7 @@ Variables utiles : `BURNST_CONFIG_DIR` (dossier de `settings.json` / `bookmarks.
 
 ```
 burn.st/
-├── Cargo.toml                  workspace Rust (8 crates + CLI + aperçu)
+├── Cargo.toml                  workspace Rust (8 crates dont la CLI, + binaire d'aperçu)
 ├── crates/
 │   ├── burnst-core/            réglages, thèmes, moteurs de recherche, favoris
 │   ├── burnst-shield/          moteur de filtrage ABP/uBO, cosmétique, hosts, suivi
@@ -103,10 +104,11 @@ Le fork Servo se trouve dans `../servo` (branche `main`, commit de base `672bd9f
 - [Liste FR](https://github.com/easylist/listefr) : CC BY-SA 3.0 (voir l'en-tête du fichier).
 - [Peter Lowe's Ad and tracking server list](https://pgl.yoyo.org/adservers/) : voir la page de l'auteur pour les conditions d'utilisation ; fichier conservé tel quel avec son en-tête.
 - [Servo](https://servo.org/) : MPL-2.0, © The Servo Project Developers.
-- Polices : Segoe UI (Windows), polices CJK système ; aucune police n'est redistribuée dans le dépôt.
+- Polices : IBM Plex Sans et IBM Plex Mono, © IBM Corp., distribuées sous SIL Open Font License 1.1 (`crates/burnst-ui/assets/fonts/OFL.txt`) ; polices CJK système chargées à la demande.
 
-Commande de vérification des règles avec les listes fournies :
+Avec les listes fournies au 31/12/2026 : **129 073 règles réseau**, 1 607 exceptions, 28 167 filtres cosmétiques, 682 règles non supportées (procédurales/scriptlets), 1 `badfilter`, plus **3 572 entrées hosts** (Peter Lowe). Vérification :
 
 ```powershell
-.\target\release\burnst.exe shield stats data\filterlists\easylist.txt data\filterlists\easyprivacy.txt data\filterlists\liste_fr.txt --hosts data\filterlists\peter-lowe-hosts.txt
+.\target\release\burnst.exe shield stats data\filterlists\easylist.txt data\filterlists\easyprivacy.txt data\filterlists\liste_fr.txt
+.\target\release\burnst.exe shield stats data\filterlists\peter-lowe-hosts.txt --hosts
 ```

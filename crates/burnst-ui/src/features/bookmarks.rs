@@ -46,34 +46,35 @@ fn normalize_url(url: &str) -> String {
 }
 
 fn empty_bookmarks(ui: &mut Ui, palette: &Palette, title: &str, hint: &str) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 86.0), Sense::hover());
+    let width = ui.available_width();
+    let hint_w = (width - 82.0).max(80.0);
+    let mut job = egui::text::LayoutJob::simple(hint.to_string(), font(11.0), palette.text_muted, hint_w);
+    job.wrap.max_width = hint_w;
+    let hint_galley = ui.painter().layout_job(job);
+    let hint_h = hint_galley.size().y;
+    let height = (38.0 + hint_h).max(86.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let painter = ui.painter_at(rect);
     let radius = palette.radius.clamp(8.0, 18.0) as u8;
     painter.rect_filled(rect, radius, palette.card());
     painter.rect_stroke(rect, radius, egui::Stroke::new(1.0, palette.separator()), egui::StrokeKind::Inside);
-    let disc = Pos2::new(rect.left() + 34.0, rect.center().y);
-    painter.circle_filled(disc, 18.0, palette.well());
+    let text_top = rect.center().y - (16.0 + hint_h) * 0.5;
+    let disc = Pos2::new(rect.left() + 32.0, text_top + 16.0);
+    painter.circle_filled(disc, 16.0, palette.well());
     draw_icon(
         &painter,
-        Rect::from_center_size(disc, Vec2::splat(19.0)),
+        Rect::from_center_size(disc, Vec2::splat(17.0)),
         Icon::Star,
         palette.text_muted,
     );
     painter.text(
-        Pos2::new(rect.left() + 64.0, rect.center().y - 10.0),
+        Pos2::new(rect.left() + 60.0, text_top + 8.0),
         Align2::LEFT_CENTER,
         title,
         semibold(12.5),
         palette.text,
     );
-    let hint = truncate(&painter, hint, font(11.0), rect.width() - 78.0, palette.text_muted);
-    painter.text(
-        Pos2::new(rect.left() + 64.0, rect.center().y + 9.0),
-        Align2::LEFT_CENTER,
-        hint,
-        font(11.0),
-        palette.text_muted,
-    );
+    painter.galley(Pos2::new(rect.left() + 60.0, text_top + 21.0), hint_galley, palette.text_muted);
 }
 
 /// Paint the whole bookmarks side panel.

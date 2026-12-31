@@ -61,11 +61,18 @@ const SHORTCUTS: [(&str, &str, &str); 6] = [
 
 /// Launch the preview application.
 pub fn run() -> eframe::Result<()> {
+    let icon_data = load_preview_icon();
+    let mut viewport = ViewportBuilder::default()
+        .with_inner_size([1420.0, 880.0])
+        .with_min_inner_size([960.0, 600.0])
+        .with_decorations(false)
+        .with_transparent(false)
+        .with_title("Burn.st");
+    if let Some(icon) = icon_data {
+        viewport = viewport.with_icon(std::sync::Arc::new(icon));
+    }
     let options = eframe::NativeOptions {
-        viewport: ViewportBuilder::default()
-            .with_inner_size([1420.0, 880.0])
-            .with_min_inner_size([960.0, 600.0])
-            .with_title("Burn.st"),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
@@ -76,11 +83,23 @@ pub fn run() -> eframe::Result<()> {
             let path = preview_config_path();
             let mut state = BurnstUi::with_settings_file(path);
             state.preview = true;
+            state.custom_titlebar = true;
             state.panel = Some(SidePanel::Shield);
             apply_egui_theme(&cc.egui_ctx, &state.theme);
             Ok(Box::new(PreviewApp::new(state)) as Box<dyn eframe::App>)
         }),
     )
+}
+
+fn load_preview_icon() -> Option<egui::IconData> {
+    let bytes = include_bytes!("../assets/burnst_64.png");
+    let img = image::load_from_memory(bytes).ok()?.into_rgba8();
+    let (width, height) = img.dimensions();
+    Some(egui::IconData {
+        rgba: img.into_raw(),
+        width,
+        height,
+    })
 }
 
 fn preview_config_path() -> std::path::PathBuf {
@@ -338,7 +357,7 @@ impl PreviewApp {
         self.sync_address();
     }
 
-    fn handle(&mut self, action: ChromeAction) {
+    fn handle(&mut self, ctx: &egui::Context, action: ChromeAction) {
         match action {
             ChromeAction::Back => self.jump_history(-1),
             ChromeAction::Forward => self.jump_history(1),
@@ -351,6 +370,13 @@ impl PreviewApp {
             }
             ChromeAction::CloseTab(id) => self.close_tab(id),
             ChromeAction::NewTab | ChromeAction::NewWindow => self.new_tab(),
+            ChromeAction::Minimize => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
+            ChromeAction::ToggleMaximize => {
+                let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
+            }
+            ChromeAction::CloseWindow => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            ChromeAction::StartDrag => ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag),
         }
     }
 
@@ -408,9 +434,10 @@ impl eframe::App for PreviewApp {
                 )
             })
             .unwrap_or((false, false));
+        self.state.window_maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
         let output = chrome::show_chrome(ui, &mut self.state, &infos, Some(self.active), can_back, can_forward, false);
         for action in output.actions {
-            self.handle(action);
+            self.handle(&ctx, action);
         }
 
         let palette = Palette::from_theme(&self.state.theme);
@@ -470,18 +497,33 @@ impl eframe::App for PreviewApp {
             }
         }
 
+        let inset = output.viewport_inset;
         egui::CentralPanel::default()
-            .frame(Frame::NONE.fill(palette.bg))
-            .show(ui, |ui| match page {
-                Page::Start => draw_start_page(ui, &mut self.state, &palette, &mut page_actions),
-                Page::Blocked { url, rule } => draw_blocked_page(ui, &palette, &url, &rule),
-                Page::PhishWarn { target, report } => {
-                    draw_phish_warn_page(ui, &palette, &target, &report, &mut page_actions)
+            .frame(
+                Frame::NONE
+                    .fill(palette.chrome_bg())
+                    .inner_margin(Margin {
+                        left: inset as i8,
+                        right: inset as i8,
+                        top: if inset > 0.0 { 2 } else { 0 },
+                        bottom: inset as i8,
+                    }),
+            )
+            .show(ui, |ui| {
+                let vp_rect = ui.max_rect();
+                ui.painter().rect_filled(vp_rect, 0u8, palette.bg);
+                match page {
+                    Page::Start => draw_start_page(ui, &mut self.state, &palette, &mut page_actions),
+                    Page::Blocked { url, rule } => draw_blocked_page(ui, &palette, &url, &rule),
+                    Page::PhishWarn { target, report } => {
+                        draw_phish_warn_page(ui, &palette, &target, &report, &mut page_actions)
+                    }
+                    Page::PhishBlocked { url, report } => {
+                        draw_phish_blocked_page(ui, &palette, &url, &report, &mut page_actions)
+                    }
+                    Page::Site { url, title } => draw_site_page(ui, &palette, &url, &title),
                 }
-                Page::PhishBlocked { url, report } => {
-                    draw_phish_blocked_page(ui, &palette, &url, &report, &mut page_actions)
-                }
-                Page::Site { url, title } => draw_site_page(ui, &palette, &url, &title),
+                chrome::draw_viewport_frame(&ctx, vp_rect, &palette, self.state.window_maximized);
             });
 
         for action in page_actions {
@@ -523,18 +565,6 @@ impl eframe::App for PreviewApp {
 }
 
 // ───────────────────────────── Start page ─────────────────────────────
-
-fn soft_glow(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32, strength: f32) {
-    // Many thin concentric discs approximate a smooth radial falloff without
-    // pulling in a gradient shader; 36 steps are indistinguishable from smooth.
-    let steps = 36;
-    for i in 0..steps {
-        let t = i as f32 / (steps - 1) as f32;
-        let r = radius * (1.0 - t * 0.80);
-        let a = (strength * 255.0 * 0.060 * t * t).clamp(0.0, 255.0) as u8;
-        painter.circle_filled(center, r, with_alpha(color, a));
-    }
-}
 
 #[derive(Clone, Copy)]
 struct LocalTime {
@@ -647,8 +677,8 @@ fn start_widget_height(id: &str) -> f32 {
     match id {
         "clock" => 84.0,
         "notes" => 104.0,
-        "quick_links" => 140.0,
-        _ => 136.0,
+        "quick_links" => 156.0,
+        _ => 140.0,
     }
 }
 
@@ -699,7 +729,7 @@ fn build_start_rows(
 }
 
 fn start_card_radius(palette: &Palette) -> u8 {
-    (palette.radius + 6.0).clamp(12.0, 22.0) as u8
+    (palette.radius + 2.0).clamp(9.0, 14.0) as u8
 }
 
 /// Paint the card shell and register its interaction. Returns (clicked, hovered).
@@ -715,11 +745,6 @@ fn paint_start_card(
     let hovered = clickable && resp.hovered();
     let radius = start_card_radius(palette);
     let painter = ui.painter();
-    painter.rect_filled(
-        rect.translate(Vec2::new(0.0, 2.0)),
-        radius,
-        with_alpha(Color32::BLACK, if palette.dark { 40 } else { 12 }),
-    );
     painter.rect_filled(rect, radius, palette.card());
     painter.rect_stroke(
         rect,
@@ -740,30 +765,29 @@ fn paint_start_card(
     (resp.clicked(), hovered)
 }
 
+/// Card caption: quiet label left, optional context right. No decorative dots.
 fn card_header(
     painter: &egui::Painter,
     rect: Rect,
     palette: &Palette,
-    dot: Color32,
     title: &str,
     right: Option<&str>,
 ) {
-    let y = rect.top() + 20.0;
-    painter.circle_filled(Pos2::new(rect.left() + 19.0, y), 3.5, dot);
+    let y = rect.top() + 21.0;
     painter.text(
-        Pos2::new(rect.left() + 29.0, y),
+        Pos2::new(rect.left() + 18.0, y),
         Align2::LEFT_CENTER,
         title,
-        semibold(10.5),
-        with_alpha(palette.text_muted, 240),
+        semibold(11.5),
+        with_alpha(palette.text, 225),
     );
     if let Some(right) = right {
-        let text = truncate(painter, right, font(10.0), rect.width() * 0.55, palette.text_muted);
+        let text = truncate(painter, right, font(10.4), rect.width() * 0.55, palette.text_muted);
         painter.text(
-            Pos2::new(rect.right() - 16.0, y),
+            Pos2::new(rect.right() - 18.0, y),
             Align2::RIGHT_CENTER,
             text,
-            font(10.0),
+            font(10.4),
             palette.text_muted,
         );
     }
@@ -775,25 +799,33 @@ fn paint_clock(ui: &mut Ui, rect: Rect, palette: &Palette) {
     paint_start_card(ui, rect, palette, false, "clock");
     let t = local_time();
     let painter = ui.painter();
-    card_header(painter, rect, palette, palette.accent, "Horloge", Some("Heure locale"));
+    let cy = rect.center().y;
     let time = format!("{:02}:{:02}", t.hour, t.minute);
-    let base_y = rect.bottom() - 27.0;
-    let time_w = painter.layout_no_wrap(time.clone(), bold(31.0), palette.text).size().x;
-    painter.text(Pos2::new(rect.left() + 18.0, base_y), Align2::LEFT_CENTER, time, bold(31.0), palette.text);
+    let time_f = crate::widgets::mono(34.0);
+    let base_f = rect.left() + 20.0;
+    let time_w = painter.layout_no_wrap(time.clone(), time_f.clone(), palette.text).size().x;
+    painter.text(Pos2::new(base_f, cy + 1.0), Align2::LEFT_CENTER, time, time_f, palette.text);
     painter.text(
-        Pos2::new(rect.left() + 24.0 + time_w, base_y + 4.0),
+        Pos2::new(base_f + time_w + 6.0, cy + 9.0),
         Align2::LEFT_CENTER,
-        format!(":{:02}", t.second),
-        semibold(12.5),
+        format!("{:02}", t.second),
+        crate::widgets::mono(13.0),
         palette.accent,
     );
     let date = french_date(&t);
     painter.text(
-        Pos2::new(rect.right() - 18.0, base_y),
+        Pos2::new(rect.right() - 20.0, cy - 8.0),
         Align2::RIGHT_CENTER,
         date,
         semibold(13.0),
-        with_alpha(palette.text, 225),
+        with_alpha(palette.text, 232),
+    );
+    painter.text(
+        Pos2::new(rect.right() - 20.0, cy + 11.0),
+        Align2::RIGHT_CENTER,
+        "Heure locale",
+        font(10.4),
+        palette.text_muted,
     );
 }
 
@@ -801,18 +833,18 @@ fn paint_quick_links(ui: &mut Ui, rect: Rect, palette: &Palette, actions: &mut V
     paint_start_card(ui, rect, palette, false, "quick_links");
     {
         let painter = ui.painter();
-        card_header(painter, rect, palette, palette.accent, "Liens rapides", Some("6 raccourcis"));
+        card_header(painter, rect, palette, "Liens rapides", Some("6 raccourcis"));
     }
-    let cols = 3usize;
-    let rows = 2usize;
+    let cols = 2usize;
+    let rows = 3usize;
     let gap = 7.0;
     let left = rect.left() + 12.0;
-    let top = rect.top() + 36.0;
+    let top = rect.top() + 38.0;
     let grid_w = rect.width() - 24.0;
     let grid_h = rect.bottom() - 12.0 - top;
     let tile_w = (grid_w - gap * (cols as f32 - 1.0)) / cols as f32;
     let tile_h = (grid_h - gap * (rows as f32 - 1.0)) / rows as f32;
-    let radius = (palette.radius + 1.0).clamp(8.0, 14.0) as u8;
+    let radius = 8u8;
     for (index, (name, host, url)) in SHORTCUTS.iter().enumerate() {
         let col = index % cols;
         let row = index / cols;
@@ -825,11 +857,12 @@ fn paint_quick_links(ui: &mut Ui, rect: Rect, palette: &Palette, actions: &mut V
         let painter = ui.painter();
         painter.rect_filled(tile, radius, if hovered { palette.surface_hover } else { palette.well() });
         if hovered {
-            painter.rect_stroke(tile, radius, Stroke::new(1.0, with_alpha(palette.accent, 150)), StrokeKind::Inside);
+            painter.rect_stroke(tile, radius, Stroke::new(1.0, with_alpha(palette.accent, 140)), StrokeKind::Inside);
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         }
-        let disc = Pos2::new(tile.left() + 20.0, tile.center().y);
-        painter.circle_filled(disc, 11.0, host_color(host, palette.dark));
+        let disc_c = Pos2::new(tile.left() + 21.0, tile.center().y);
+        let disc_r = Rect::from_center_size(disc_c, Vec2::splat(22.0));
+        painter.rect_filled(disc_r, 5u8, host_color(host, palette.dark));
         let letter = host
             .chars()
             .find(|c| c.is_alphanumeric())
@@ -837,13 +870,13 @@ fn paint_quick_links(ui: &mut Ui, rect: Rect, palette: &Palette, actions: &mut V
             .to_uppercase()
             .next()
             .unwrap_or('B');
-        painter.text(disc, Align2::CENTER_CENTER, letter.to_string(), bold(10.0), Color32::from_rgb(10, 14, 24));
-        let text_x = tile.left() + 37.0;
-        let max_w = (tile.width() - 44.0).max(20.0);
-        let name_text = truncate(painter, name, semibold(10.5), max_w, palette.text);
-        let host_text = truncate(painter, host, font(8.5), max_w, palette.text_muted);
-        painter.text(Pos2::new(text_x, tile.center().y - 6.0), Align2::LEFT_CENTER, name_text, semibold(10.5), palette.text);
-        painter.text(Pos2::new(text_x, tile.center().y + 7.0), Align2::LEFT_CENTER, host_text, font(8.5), palette.text_muted);
+        painter.text(disc_c, Align2::CENTER_CENTER, letter.to_string(), bold(10.5), Color32::from_rgb(18, 12, 8));
+        let text_x = tile.left() + 42.0;
+        let max_w = (tile.width() - 50.0).max(20.0);
+        let name_text = truncate(painter, name, semibold(11.5), max_w, palette.text);
+        let host_text = truncate(painter, host, font(9.4), max_w, palette.text_muted);
+        painter.text(Pos2::new(text_x, tile.center().y - 7.0), Align2::LEFT_CENTER, name_text, semibold(11.5), palette.text);
+        painter.text(Pos2::new(text_x, tile.center().y + 8.0), Align2::LEFT_CENTER, host_text, font(9.4), palette.text_muted);
         if resp.clicked() {
             actions.push(PageAction::Go((*url).to_string()));
         }
@@ -862,13 +895,6 @@ fn paint_shield_widget(
     let stats = state.shield.stats();
     let rules = stats.network_rules + stats.exception_rules;
     let active = state.shield_active();
-    let dot = if !active {
-        palette.text_muted
-    } else if state.shield_loading {
-        palette.warning
-    } else {
-        palette.success
-    };
     let header_right = if !active {
         "Désactivé"
     } else if state.shield_loading && rules == 0 {
@@ -876,38 +902,39 @@ fn paint_shield_widget(
     } else {
         "Actif"
     };
-    card_header(painter, rect, palette, dot, "Bouclier", Some(header_right));
+    card_header(painter, rect, palette, "Bouclier", Some(header_right));
 
     let big = if state.shield_loading && rules == 0 {
         "…".to_string()
     } else {
         crate::compact_count(rules)
     };
-    let big_y = rect.bottom() - 46.0;
-    let big_w = painter.layout_no_wrap(big.clone(), bold(28.0), palette.text).size().x;
-    painter.text(Pos2::new(rect.left() + 18.0, big_y), Align2::LEFT_CENTER, big, bold(28.0), palette.text);
+    let big_y = rect.center().y + 10.0;
+    let big_f = crate::widgets::mono(28.0);
+    let big_w = painter.layout_no_wrap(big.clone(), big_f.clone(), palette.text).size().x;
+    painter.text(Pos2::new(rect.left() + 18.0, big_y), Align2::LEFT_CENTER, big, big_f, palette.text);
     painter.text(
         Pos2::new(rect.left() + 26.0 + big_w, big_y + 6.0),
         Align2::LEFT_CENTER,
         "règles",
-        font(11.0),
+        font(11.2),
         palette.text_muted,
     );
     let sub = format!("{} listes · {} filtres cosmétiques", stats.lists, stats.cosmetic_rules);
-    let sub = truncate(painter, &sub, font(10.0), (rect.width() - 36.0 - 56.0).max(80.0), palette.text_muted);
+    let sub = truncate(painter, &sub, font(10.3), (rect.width() - 36.0 - 56.0).max(80.0), palette.text_muted);
     painter.text(
-        Pos2::new(rect.left() + 18.0, rect.bottom() - 19.0),
+        Pos2::new(rect.left() + 18.0, rect.bottom() - 18.0),
         Align2::LEFT_CENTER,
         sub,
-        font(10.0),
+        font(10.3),
         palette.text_muted,
     );
     let link_color = if hovered { palette.accent } else { with_alpha(palette.accent, 215) };
     painter.text(
-        Pos2::new(rect.right() - 16.0, rect.bottom() - 19.0),
+        Pos2::new(rect.right() - 18.0, rect.bottom() - 18.0),
         Align2::RIGHT_CENTER,
         "Ouvrir →",
-        semibold(10.5),
+        semibold(10.8),
         link_color,
     );
     if clicked {
@@ -927,24 +954,24 @@ fn paint_bookmarks_widget(
         let painter = ui.painter();
         let total = state.bookmarks.bookmarks.len();
         let right = format!("{total} enregistré{}", if total > 1 { "s" } else { "" });
-        card_header(painter, rect, palette, palette.accent, "Favoris", Some(&right));
+        card_header(painter, rect, palette, "Favoris", Some(&right));
     }
     let entries = state.bookmarks.recent(2);
     if entries.is_empty() {
         let painter = ui.painter();
-        let y = rect.center().y + 10.0;
+        let y = rect.top() + 58.0;
         painter.text(
-            Pos2::new(rect.left() + 18.0, y - 8.0),
+            Pos2::new(rect.left() + 18.0, y),
             Align2::LEFT_CENTER,
             "Aucun favori pour l'instant.",
-            semibold(12.0),
+            semibold(12.5),
             palette.text,
         );
         painter.text(
-            Pos2::new(rect.left() + 18.0, y + 10.0),
+            Pos2::new(rect.left() + 18.0, y + 20.0),
             Align2::LEFT_CENTER,
             "Ctrl+D sur une page pour l'enregistrer ici.",
-            font(10.5),
+            font(11.2),
             palette.text_muted,
         );
     } else {
@@ -1013,7 +1040,7 @@ fn paint_notes_widget(ui: &mut Ui, rect: Rect, palette: &Palette, state: &mut Bu
     paint_start_card(ui, rect, palette, false, "notes");
     {
         let painter = ui.painter();
-        card_header(painter, rect, palette, palette.accent, "Note rapide", Some("Enregistrée automatiquement"));
+        card_header(painter, rect, palette, "Note rapide", Some("Enregistrée automatiquement"));
     }
     let inner = Rect::from_min_max(
         Pos2::new(rect.left() + 12.0, rect.top() + 34.0),
@@ -1070,13 +1097,6 @@ fn paint_tor_widget(
     let socks = info.map(|i| i.socks_reachable).unwrap_or(false);
     let routed = state.settings.tor.enabled;
     let busy = state.tor.busy();
-    let dot = if socks {
-        palette.success
-    } else if busy {
-        palette.warning
-    } else {
-        palette.text_muted
-    };
     let header_right = if busy {
         "Vérification…"
     } else if routed {
@@ -1084,7 +1104,7 @@ fn paint_tor_widget(
     } else {
         "Inactif"
     };
-    card_header(painter, rect, palette, dot, "Réseau Tor", Some(header_right));
+    card_header(painter, rect, palette, "Réseau Tor", Some(header_right));
     let title = if socks {
         "Démon Tor joignable"
     } else if busy {
@@ -1160,36 +1180,19 @@ fn draw_start_page(
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0u8, palette.bg);
 
-    let dark = palette.dark;
-    let k = if dark { 1.0 } else { 0.55 };
-    soft_glow(
-        &painter,
-        Pos2::new(rect.left() + rect.width() * 0.18, rect.top() + rect.height() * 0.05),
-        rect.width().min(rect.height()) * 0.62,
-        palette.accent,
-        0.55 * k,
-    );
-    soft_glow(
-        &painter,
-        Pos2::new(rect.right() - rect.width() * 0.08, rect.bottom() - rect.height() * 0.06),
-        rect.width().min(rect.height()) * 0.55,
-        Color32::from_rgb(163, 136, 255),
-        0.34 * k,
-    );
-    soft_glow(
-        &painter,
-        Pos2::new(rect.left() + rect.width() * 0.70, rect.top() + rect.height() * 0.72),
-        rect.width().min(rect.height()) * 0.46,
-        Color32::from_rgb(66, 230, 164),
-        0.22 * k,
+    // One crafted ember hairline along the top — the only colour on the page.
+    painter.rect_filled(
+        Rect::from_min_size(rect.left_top(), Vec2::new(rect.width(), 1.5)),
+        0u8,
+        with_alpha(palette.accent, if palette.dark { 110 } else { 80 }),
     );
 
     let cx = rect.center().x;
-    let content_w = (rect.width() - 56.0).clamp(320.0, 780.0);
+    let content_w = (rect.width() - 64.0).clamp(320.0, 760.0);
     let single_column = rect.width() < 720.0;
     let rows = build_start_rows(&state.settings.appearance.new_tab_widgets, single_column);
     let top = rect.top()
-        + (rect.height() * 0.055).clamp(18.0, 56.0)
+        + (rect.height() * 0.05).clamp(16.0, 46.0)
         + if rows.is_empty() {
             (rect.height() * 0.16).min(120.0)
         } else {
@@ -1197,18 +1200,16 @@ fn draw_start_page(
         };
 
     // ── Brand lockup ──
-    let burn = painter.layout_no_wrap("burn".into(), bold(42.0), palette.text);
-    let st = painter.layout_no_wrap(".st".into(), bold(42.0), palette.accent);
-    let badge_w = 44.0;
-    let badge_gap = 12.0;
+    let burn = painter.layout_no_wrap("burn".into(), bold(31.0), palette.text);
+    let st = painter.layout_no_wrap(".st".into(), bold(31.0), palette.accent);
+    let badge_w = 30.0;
+    let badge_gap = 10.0;
     let total_w = badge_w + badge_gap + burn.size().x + st.size().x;
     let start_x = cx - total_w * 0.5;
-    let badge = Rect::from_min_size(Pos2::new(start_x, top), Vec2::splat(badge_w));
-    painter.rect_filled(badge.translate(Vec2::new(0.0, 3.0)), 13u8, with_alpha(palette.accent, 70));
-    painter.rect_filled(badge, 13u8, palette.accent);
-    painter.text(badge.center(), Align2::CENTER_CENTER, "b", bold(28.0), palette.accent_text);
-    let text_x = start_x + badge_w + badge_gap;
     let lockup_h = burn.size().y.max(badge_w);
+    let badge = Rect::from_center_size(Pos2::new(start_x + badge_w * 0.5, top + lockup_h * 0.5), Vec2::splat(badge_w));
+    crate::icons::draw_brand_mark(&painter, badge, palette);
+    let text_x = start_x + badge_w + badge_gap;
     let text_y = top + (lockup_h - burn.size().y) * 0.5;
     let burn_w = burn.size().x;
     painter.galley(Pos2::new(text_x, text_y), burn, palette.text);
@@ -1216,66 +1217,66 @@ fn draw_start_page(
 
     let tagline = "Le web, sans le gras.";
     painter.text(
-        Pos2::new(cx, top + lockup_h + 16.0),
+        Pos2::new(cx, top + lockup_h + 15.0),
         Align2::CENTER_CENTER,
         tagline,
-        font(14.0),
+        font(12.8),
         palette.text_muted,
     );
 
-    // ── Search / address pill ──
-    let search_w = content_w.min(590.0);
-    let search_rect = Rect::from_center_size(Pos2::new(cx, top + 118.0), Vec2::new(search_w, 50.0));
+    // ── Search / address field (flat, hairline, ember on focus) ──
+    let search_w = content_w.min(600.0);
+    let search_rect = Rect::from_center_size(Pos2::new(cx, top + 106.0), Vec2::new(search_w, 48.0));
     let search_id = ui.scope_id().with("burnst_start_search");
     let search_resp = ui.interact(search_rect, search_id, Sense::click());
     let hovered = search_resp.hovered();
     if hovered {
         ui.ctx().set_cursor_icon(CursorIcon::Text);
     }
-    painter.rect_filled(
-        search_rect.translate(Vec2::new(0.0, 3.0)),
-        25u8,
-        with_alpha(Color32::BLACK, if dark { 70 } else { 22 }),
-    );
-    painter.rect_filled(search_rect, 25u8, palette.surface);
+    let search_r = 10u8;
+    painter.rect_filled(search_rect, search_r, palette.surface);
     painter.rect_stroke(
         search_rect,
-        25u8,
-        Stroke::new(if hovered { 1.6 } else { 1.0 }, if hovered { palette.accent } else { palette.separator() }),
+        search_r,
+        Stroke::new(
+            if hovered { 1.4 } else { 1.0 },
+            if hovered { with_alpha(palette.accent, 200) } else { palette.separator() },
+        ),
         StrokeKind::Inside,
     );
-    let icon_center = Pos2::new(search_rect.left() + 26.0, search_rect.center().y);
+    let icon_center = Pos2::new(search_rect.left() + 24.0, search_rect.center().y);
     draw_icon(
         &painter,
-        Rect::from_center_size(icon_center, Vec2::splat(18.0)),
+        Rect::from_center_size(icon_center, Vec2::splat(17.0)),
         Icon::Search,
         if hovered { palette.accent } else { palette.text_muted },
     );
     painter.text(
-        Pos2::new(search_rect.left() + 46.0, search_rect.center().y),
+        Pos2::new(search_rect.left() + 44.0, search_rect.center().y),
         Align2::LEFT_CENTER,
         "Rechercher ou saisir une adresse",
-        font(13.5),
+        font(13.0),
         palette.text_muted,
     );
     let hint = "Ctrl L";
-    let hg = painter.layout_no_wrap(hint.into(), semibold(10.5), palette.text_muted);
+    let hint_f = crate::widgets::mono(10.5);
+    let hg = painter.layout_no_wrap(hint.into(), hint_f.clone(), with_alpha(palette.text_muted, 200));
     let hint_rect = Rect::from_min_size(
-        Pos2::new(search_rect.right() - 16.0 - hg.size().x - 18.0, search_rect.center().y - 11.0),
-        Vec2::new(hg.size().x + 18.0, 22.0),
+        Pos2::new(search_rect.right() - 16.0 - hg.size().x - 16.0, search_rect.center().y - 10.0),
+        Vec2::new(hg.size().x + 16.0, 20.0),
     );
-    painter.rect_filled(hint_rect, 7u8, palette.well());
-    painter.rect_stroke(hint_rect, 7u8, Stroke::new(1.0, palette.separator()), StrokeKind::Inside);
-    painter.text(hint_rect.center(), Align2::CENTER_CENTER, hint, semibold(10.5), palette.text_muted);
+    painter.rect_filled(hint_rect, 5u8, palette.well());
+    painter.rect_stroke(hint_rect, 5u8, Stroke::new(1.0, palette.separator()), StrokeKind::Inside);
+    painter.text(hint_rect.center(), Align2::CENTER_CENTER, hint, hint_f, with_alpha(palette.text_muted, 220));
     if search_resp.clicked() {
         chrome::focus_address(ui.ctx());
     }
 
     // ── Widget grid ──
-    let gap = 12.0;
+    let gap = 10.0;
     let grid_left = cx - content_w * 0.5;
     let col_w = (content_w - gap) * 0.5;
-    let mut y = top + 162.0;
+    let mut y = top + 150.0;
     for row in &rows {
         match row {
             StartRow::Full(id) => {
@@ -1364,12 +1365,10 @@ fn draw_phish_report_page(ui: &mut Ui, palette: &Palette, spec: &PhishPageSpec) 
     let _ = ui.allocate_exact_size(rect.size(), Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0u8, palette.bg);
-    soft_glow(
-        &painter,
-        Pos2::new(rect.center().x, rect.top() + rect.height() * 0.24),
-        340.0,
-        spec.tone,
-        0.30,
+    painter.rect_filled(
+        Rect::from_min_size(rect.left_top(), Vec2::new(rect.width(), 1.5)),
+        0u8,
+        with_alpha(spec.tone, 120),
     );
 
     let card_w = (rect.width() - 56.0).clamp(340.0, 620.0);
@@ -1626,17 +1625,15 @@ fn draw_blocked_page(ui: &mut Ui, palette: &Palette, url: &str, rule: &str) {
     let _ = ui.allocate_exact_size(rect.size(), Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0u8, palette.bg);
-    soft_glow(
-        &painter,
-        Pos2::new(rect.center().x, rect.top() + rect.height() * 0.30),
-        320.0,
-        palette.danger,
-        0.30,
+    painter.rect_filled(
+        Rect::from_min_size(rect.left_top(), Vec2::new(rect.width(), 1.5)),
+        0u8,
+        with_alpha(palette.danger, 120),
     );
     let cx = rect.center().x;
     let cy = rect.center().y - 30.0;
     let disc = Pos2::new(cx, cy - 70.0);
-    painter.circle_filled(disc, 40.0, mix(palette.bg, palette.danger, 0.18));
+    painter.circle_filled(disc, 40.0, with_alpha(palette.danger, 24));
     painter.circle_stroke(disc, 40.0, Stroke::new(1.5, with_alpha(palette.danger, 150)));
     draw_icon(&painter, Rect::from_center_size(disc, Vec2::splat(40.0)), Icon::Shield, palette.danger);
     painter.text(
@@ -1673,12 +1670,10 @@ fn draw_site_page(ui: &mut Ui, palette: &Palette, url: &str, title: &str) {
     painter.rect_filled(rect, 0u8, palette.bg);
     let host = burnst_shield::host_from_url(url).unwrap_or_else(|| "page locale".into());
     let tint = host_color(&host, palette.dark);
-    soft_glow(
-        &painter,
-        Pos2::new(rect.right() - rect.width() * 0.1, rect.top() + rect.height() * 0.05),
-        rect.width().min(rect.height()) * 0.55,
-        tint,
-        0.26,
+    painter.rect_filled(
+        Rect::from_min_size(rect.left_top(), Vec2::new(rect.width(), 1.5)),
+        0u8,
+        with_alpha(tint, 120),
     );
 
     let content_w = rect.width().min(760.0) - 48.0;
@@ -1686,10 +1681,11 @@ fn draw_site_page(ui: &mut Ui, palette: &Palette, url: &str, title: &str) {
     let mut y = rect.top() + 36.0;
 
     // Site chip.
-    let disc = Pos2::new(left + 14.0, y + 14.0);
-    painter.circle_filled(disc, 14.0, tint);
+    let disc = Pos2::new(left + 13.0, y + 14.0);
+    let disc_rect = Rect::from_center_size(disc, Vec2::splat(26.0));
+    painter.rect_filled(disc_rect, 6u8, tint);
     let letter = host.chars().find(|c| c.is_alphanumeric()).unwrap_or('b').to_uppercase().next().unwrap_or('B');
-    painter.text(disc, Align2::CENTER_CENTER, letter.to_string(), bold(12.0), Color32::from_rgb(10, 14, 24));
+    painter.text(disc, Align2::CENTER_CENTER, letter.to_string(), bold(12.0), Color32::from_rgb(18, 12, 8));
     painter.text(Pos2::new(left + 36.0, y + 14.0), Align2::LEFT_CENTER, host, semibold(12.0), palette.text_muted);
     y += 44.0;
 
