@@ -1056,7 +1056,9 @@ fn draw_nav_bar(
                 text_state.store(ui.ctx(), addr_id);
             }
         }
-        if response.has_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+        // Singleline TextEdit surrenders focus while handling Enter, so the press
+        // is read from `lost_focus()` — `has_focus()` is already false this frame.
+        if response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
             let raw = state.address_text.trim().to_string();
             if !raw.is_empty() {
                 let engines = &state.settings.search_engines;
