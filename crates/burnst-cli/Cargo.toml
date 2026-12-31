@@ -1,0 +1,21 @@
+[package]
+name = "burnst-cli"
+description = "Burn.st command-line toolbox: shield, extensions, vault, phishing, download scan, Tor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "burnst"
+path = "src/main.rs"
+
+[dependencies]
+burnst-core = { path = "../burnst-core" }
+burnst-shield = { path = "../burnst-shield" }
+burnst-ext = { path = "../burnst-ext" }
+burnst-vault = { path = "../burnst-vault" }
+burnst-guard = { path = "../burnst-guard" }
+burnst-net = { path = "../burnst-net" }
+serde_json = { workspace = true }
+zeroize = "1"

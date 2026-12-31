@@ -1,0 +1,11 @@
+[package]
+name = "burnst-core"
+description = "Burn.st core settings, themes, search engines and site exceptions model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

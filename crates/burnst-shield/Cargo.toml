@@ -1,0 +1,10 @@
+[package]
+name = "burnst-shield"
+description = "Burn.st built-in ad, tracker and annoyance blocker (EasyList/ABP subset + hosts lists + cosmetic filters)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+regex = { workspace = true }

@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/burnst-core",
+    "crates/burnst-shield",
+    "crates/burnst-ext",
+    "crates/burnst-vault",
+    "crates/burnst-guard",
+    "crates/burnst-net",
+    "crates/burnst-cli",
+    "crates/burnst-ui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+repository = "https://github.com/l1m00ns/burn.st"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -1,0 +1,11 @@
+[package]
+name = "burnst-ext"
+description = "Burn.st extension converter: Chrome (MV2/MV3) and Firefox WebExtensions to Burn.st packages"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

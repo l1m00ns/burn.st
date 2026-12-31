@@ -1,0 +1,8 @@
+/target/
+**/*.rs.bk
+sortie-*/
+*.bst
+coffre*.json
+/vault/
+shots/
+.DS_Store

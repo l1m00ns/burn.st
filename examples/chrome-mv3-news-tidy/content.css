@@ -1,0 +1,7 @@
+[data-news-tidy-hidden="1"] {
+  display: none !important;
+}
+
+html[data-news-tidy="on"] body {
+  text-rendering: optimizeLegibility;
+}

@@ -1,0 +1,29 @@
+[package]
+name = "burnst-ui"
+description = "Burn.st interface: egui chrome, themes, shield dashboard, extension studio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+preview = ["dep:eframe", "dep:image"]
+
+[[bin]]
+name = "burnst-preview"
+path = "src/bin/burnst_preview.rs"
+required-features = ["preview"]
+
+[dependencies]
+burnst-core = { path = "../burnst-core" }
+burnst-shield = { path = "../burnst-shield" }
+burnst-ext = { path = "../burnst-ext" }
+burnst-vault = { path = "../burnst-vault" }
+burnst-guard = { path = "../burnst-guard" }
+burnst-net = { path = "../burnst-net" }
+egui = "0.38"
+rand = "0.8"
+serde_json = { workspace = true }
+eframe = { version = "0.38", optional = true, default-features = false, features = ["glow", "default_fonts"] }
+image = { version = "0.25", optional = true, default-features = false, features = ["png"] }

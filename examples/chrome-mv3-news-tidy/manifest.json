@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "News Tidy (Chrome MV3 sample)",
+  "version": "1.0.0",
+  "description": "Hides clutter on news pages, blocks a few ad hosts with declarativeNetRequest and stores reading preferences.",
+  "permissions": ["storage", "scripting", "declarativeNetRequest", "webRequest", "webRequestBlocking"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "News Tidy", "default_popup": "popup.html", "default_icon": { "16": "icon16.png" } },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://*/*"],
+      "exclude_matches": ["*://*.bank.example/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "declarative_net_request": {
+    "rule_resources": [{ "id": "news-ads", "enabled": true, "path": "rules/news-ads.json" }]
+  },
+  "web_accessible_resources": [{ "resources": ["icon16.png"], "matches": ["<all_urls>"] }],
+  "commands": { "toggle-tidy": { "suggested_key": { "default": "Alt+Shift+T" }, "description": "Toggle tidying" } }
+}
