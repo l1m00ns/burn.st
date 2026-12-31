@@ -23,7 +23,7 @@ burnst-vault = { path = "../burnst-vault" }
 burnst-guard = { path = "../burnst-guard" }
 burnst-net = { path = "../burnst-net" }
 egui = "0.38"
-rand = "0.8"
+rand = "0.10"
 serde_json = { workspace = true }
 eframe = { version = "0.38", optional = true, default-features = false, features = ["glow", "default_fonts"] }
 image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
